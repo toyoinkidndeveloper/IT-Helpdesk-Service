@@ -223,6 +223,9 @@ model ticket_comment {
   ticketId    Int       @map("ticket_id")
   userId      Int       @map("user_id")
   content     String    @db.Text
+  fileUrl     String?   @map("file_url")
+  fileName    String?   @map("file_name")
+  fileType    String?   @map("file_type")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 

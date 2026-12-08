@@ -162,15 +162,27 @@ exports.delete = async (req, res) => {
 
 exports.addComment = async (req, res) => {
   try {
-    const { content } = req.body;
+    const content = req.body?.content || "";
     const ticketId = parseInt(req.params.id);
     const userId = req.user.id;
+    const file = req.file;
+
+    if (!content.trim() && !file) {
+      return res.status(400).json({ message: "Comment content or file is required" });
+    }
+
+    const fileUrl = file ? `/uploads/comments/${file.filename}` : null;
+    const fileName = file ? file.originalname : null;
+    const fileType = file ? file.mimetype : null;
 
     const comment = await prisma.ticket_comment.create({
       data: {
-        content,
+        content: content.trim() || (fileName ? fileName : ""),
         ticketId,
-        userId
+        userId,
+        fileUrl,
+        fileName,
+        fileType,
       },
       include: {
         user: { select: { id: true, fullName: true, username: true } },
@@ -207,5 +219,57 @@ exports.addComment = async (req, res) => {
     res.status(201).json(comment);
   } catch (error) {
     res.status(500).json({ message: "Error adding comment", error: error.message });
+  }
+};
+
+exports.editComment = async (req, res) => {
+  try {
+    const commentId = parseInt(req.params.commentId);
+    const { content } = req.body;
+    const userId = req.user.id;
+
+    if (!content || !content.trim()) {
+      return res.status(400).json({ message: "Content is required" });
+    }
+
+    const existing = await prisma.ticket_comment.findUnique({ where: { id: commentId } });
+    if (!existing) {
+      return res.status(404).json({ message: "Comment not found" });
+    }
+    if (existing.userId !== userId) {
+      return res.status(403).json({ message: "Forbidden: cannot edit another user's comment" });
+    }
+
+    const updated = await prisma.ticket_comment.update({
+      where: { id: commentId },
+      data: { content: content.trim() },
+      include: {
+        user: { select: { id: true, fullName: true, username: true } },
+      },
+    });
+
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ message: "Error updating comment", error: error.message });
+  }
+};
+
+exports.deleteComment = async (req, res) => {
+  try {
+    const commentId = parseInt(req.params.commentId);
+    const userId = req.user.id;
+
+    const existing = await prisma.ticket_comment.findUnique({ where: { id: commentId } });
+    if (!existing) {
+      return res.status(404).json({ message: "Comment not found" });
+    }
+    if (existing.userId !== userId) {
+      return res.status(403).json({ message: "Forbidden: cannot delete another user's comment" });
+    }
+
+    await prisma.ticket_comment.delete({ where: { id: commentId } });
+    res.json({ message: "Comment deleted" });
+  } catch (error) {
+    res.status(500).json({ message: "Error deleting comment", error: error.message });
   }
 };

@@ -12,8 +12,9 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve static files from assets folder
+// Serve static files from assets and uploads folders
 app.use("/assets", express.static(path.join(__dirname, "../assets")));
+app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 
 // CORS middleware
