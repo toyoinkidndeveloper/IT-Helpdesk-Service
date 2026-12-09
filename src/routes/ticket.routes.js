@@ -33,7 +33,25 @@ router.put("/:id", ticketController.update);
 router.delete("/:id", ticketController.delete);
 
 // Comment routes
-router.post("/:id/comments", uploadCommentFile.single("file"), ticketController.addComment);
+router.post(
+  "/:id/comments",
+  (req, res, next) => {
+    if (!fs.existsSync(commentUploadDir)) {
+      fs.mkdirSync(commentUploadDir, { recursive: true });
+    }
+    uploadCommentFile.single("file")(req, res, (err) => {
+      if (err) {
+        console.error("Comment file upload error:", err);
+        return res.status(400).json({
+          message: err.message || "File upload failed",
+          code: err.code,
+        });
+      }
+      next();
+    });
+  },
+  ticketController.addComment
+);
 router.put("/:id/comments/:commentId", ticketController.editComment);
 router.delete("/:id/comments/:commentId", ticketController.deleteComment);
 
