@@ -12,8 +12,8 @@ if (!fs.existsSync(commentUploadDir)) {
 }
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, commentUploadDir),
-  filename: (_req, file, cb) => {
+  destination: (req, file, cb) => cb(null, commentUploadDir),
+  filename: (req, file, cb) => {
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
     cb(null, `${Date.now()}-${safeName}`);
   },
@@ -21,7 +21,9 @@ const storage = multer.diskStorage({
 
 const uploadCommentFile = multer({
   storage,
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: {
+    fileSize: Infinity, // Tidak ada batas ukuran file
+  },
 });
 
 router.use(verifyToken);
@@ -30,9 +32,11 @@ router.get("/", ticketController.getAll);
 router.post("/", ticketController.create);
 router.get("/:id", ticketController.getById);
 router.put("/:id", ticketController.update);
+router.patch("/:id", ticketController.update);
+router.post("/:id/take", ticketController.takeTicket);
 router.delete("/:id", ticketController.delete);
 
-// Comment routes
+// Comment & Media routes
 router.post(
   "/:id/comments",
   (req, res, next) => {
@@ -52,7 +56,13 @@ router.post(
   },
   ticketController.addComment
 );
+
 router.put("/:id/comments/:commentId", ticketController.editComment);
+router.patch("/:id/comments/:commentId", ticketController.editComment);
 router.delete("/:id/comments/:commentId", ticketController.deleteComment);
+router.post(
+  "/:id/comments/:commentId/reactions",
+  ticketController.toggleReaction
+);
 
 module.exports = router;

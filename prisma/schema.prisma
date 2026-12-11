@@ -8,25 +8,25 @@ datasource db {
 }
 
 model user {
-  id               Int                @id @default(autoincrement())
-  fullName         String             @map("full_name")
-  username         String             @unique
-  email            String?            @unique
+  id               Int                       @id @default(autoincrement())
+  fullName         String                    @map("full_name")
+  username         String                    @unique
+  email            String?                   @unique
   password         String
-  roleId           Int                @map("role_id")
+  roleId           Int                       @map("role_id")
   position         String?
-  tokenVersion     Int                @default(0) @map("token_version")
-  isDeleted        Boolean            @default(false) @map("is_deleted")
-  createdAt        DateTime           @default(now()) @map("created_at")
-  updatedAt        DateTime           @updatedAt @map("updated_at")
-  
-  role             role               @relation(fields: [roleId], references: [id])
+  tokenVersion     Int                       @default(0) @map("token_version")
+  isDeleted        Boolean                   @default(false) @map("is_deleted")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+  role             role                      @relation(fields: [roleId], references: [id])
   departments      user_department[]
   logs             log[]
   tokens           user_token[]
-  requestedTickets ticket[]           @relation("TicketRequester")
-  assignedTickets  ticket[]           @relation("TicketAssignee")
+  requestedTickets ticket[]                  @relation("TicketRequester")
+  assignedTickets  ticket[]                  @relation("TicketAssignee")
   ticketComments   ticket_comment[]
+  commentReactions ticket_comment_reaction[]
   notifications    notification[]
 
   @@index([roleId], map: "users_role_id_fkey")
@@ -34,15 +34,14 @@ model user {
 }
 
 model notification {
-  id          Int      @id @default(autoincrement())
-  userId      Int      @map("user_id")
-  title       String
-  message     String
-  isRead      Boolean  @default(false) @map("is_read")
-  link        String?  
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  user        user     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  title     String
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  link      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  user      user     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId], map: "notifications_user_id_fkey")
   @@map("notifications")
@@ -55,7 +54,6 @@ model role {
   isDeleted   Boolean           @default(false) @map("is_deleted")
   createdAt   DateTime          @default(now()) @map("created_at")
   updatedAt   DateTime          @updatedAt @map("updated_at")
-  
   users       user[]
   permissions role_permission[]
 
@@ -69,7 +67,6 @@ model permission {
   isDeleted   Boolean           @default(false) @map("is_deleted")
   createdAt   DateTime          @default(now()) @map("created_at")
   updatedAt   DateTime          @updatedAt @map("updated_at")
-  
   roles       role_permission[]
 
   @@map("permissions")
@@ -81,7 +78,6 @@ model role_permission {
   permissionId Int        @map("permission_id")
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
-  
   permission   permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
   role         role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
@@ -99,7 +95,6 @@ model department {
   isDeleted      Boolean           @default(false) @map("is_deleted")
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
-  
   users          user_department[]
   logs           log[]
   tickets        ticket[]
@@ -113,7 +108,6 @@ model user_department {
   assignedAt   DateTime   @default(now()) @map("assigned_at")
   deletedAt    DateTime?  @map("deleted_at")
   isDeleted    Boolean    @default(false) @map("is_deleted")
-  
   department   department @relation(fields: [departmentId], references: [id])
   user         user       @relation(fields: [userId], references: [id])
 
@@ -122,8 +116,6 @@ model user_department {
   @@map("user_departments")
 }
 
-
-
 model log {
   id           Int         @id @default(autoincrement())
   action       String
@@ -131,7 +123,6 @@ model log {
   userId       Int         @map("user_id")
   departmentId Int?        @map("department_id")
   createdAt    DateTime    @default(now()) @map("created_at")
-  
   department   department? @relation(fields: [departmentId], references: [id])
   user         user        @relation(fields: [userId], references: [id])
 
@@ -141,15 +132,14 @@ model log {
 }
 
 model user_token {
-  id          Int       @id @default(autoincrement())
-  userId      Int       @map("user_id")
-  token       String    @unique @db.VarChar(255)
-  type        String    @default("login") 
-  expiresAt   DateTime  @map("expires_at")
-  isRevoked   Boolean   @default(false) @map("is_revoked")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  
-  user        user      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  token     String   @unique @db.VarChar(255)
+  type      String   @default("login")
+  expiresAt DateTime @map("expires_at")
+  isRevoked Boolean  @default(false) @map("is_revoked")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      user     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("user_tokens")
@@ -161,6 +151,7 @@ enum TicketStatus {
   WAITING_FOR_USER
   RESOLVED
   CLOSED
+  CANCELLED
 }
 
 enum TicketPriority {
@@ -171,14 +162,13 @@ enum TicketPriority {
 }
 
 model ticket_category {
-  id          Int       @id @default(autoincrement())
-  parentId    Int?      @map("parent_id")
-  name        String    
+  id          Int               @id @default(autoincrement())
+  parentId    Int?              @map("parent_id")
+  name        String
   description String?
-  isActive    Boolean   @default(true) @map("is_active")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-
+  isActive    Boolean           @default(true) @map("is_active")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
   parent      ticket_category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
   children    ticket_category[] @relation("CategoryHierarchy")
   tickets     ticket[]
@@ -188,28 +178,26 @@ model ticket_category {
 }
 
 model ticket {
-  id              Int             @id @default(autoincrement())
-  ticketNumber    String          @unique @map("ticket_number")
-  title           String
-  description     String          @db.Text
-  status          TicketStatus    @default(OPEN)
-  priority        TicketPriority  @default(LOW)
-  
-  requesterId     Int             @map("requester_id")
-  assigneeId      Int?            @map("assignee_id")
-  categoryId      Int             @map("category_id")
-  departmentId    Int?            @map("department_id")
-
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
-  resolvedAt      DateTime?       @map("resolved_at")
-  closedAt        DateTime?       @map("closed_at")
-
-  requester       user            @relation("TicketRequester", fields: [requesterId], references: [id])
-  assignee        user?           @relation("TicketAssignee", fields: [assigneeId], references: [id])
-  category        ticket_category @relation(fields: [categoryId], references: [id])
-  department      department?     @relation(fields: [departmentId], references: [id])
-  comments        ticket_comment[]
+  id           Int              @id @default(autoincrement())
+  title        String
+  ticketNumber String           @unique @map("ticket_number")
+  description  String           @db.Text
+  status       TicketStatus     @default(OPEN)
+  priority     TicketPriority   @default(LOW)
+  requesterId  Int              @map("requester_id")
+  assigneeId   Int?             @map("assignee_id")
+  takenAt      DateTime?        @map("taken_at")
+  categoryId   Int              @map("category_id")
+  departmentId Int?             @map("department_id")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  resolvedAt   DateTime?        @map("resolved_at")
+  closedAt     DateTime?        @map("closed_at")
+  requester    user             @relation("TicketRequester", fields: [requesterId], references: [id])
+  assignee     user?            @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  category     ticket_category  @relation(fields: [categoryId], references: [id])
+  department   department?      @relation(fields: [departmentId], references: [id])
+  comments     ticket_comment[]
 
   @@index([requesterId], map: "tickets_requester_id_fkey")
   @@index([assigneeId], map: "tickets_assignee_id_fkey")
@@ -219,20 +207,42 @@ model ticket {
 }
 
 model ticket_comment {
-  id          Int       @id @default(autoincrement())
-  ticketId    Int       @map("ticket_id")
-  userId      Int       @map("user_id")
-  content     String    @db.Text
-  fileUrl     String?   @map("file_url")
-  fileName    String?   @map("file_name")
-  fileType    String?   @map("file_type")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-
-  ticket      ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  user        user      @relation(fields: [userId], references: [id])
+  id                   Int                       @id @default(autoincrement())
+  ticketId             Int                       @map("ticket_id")
+  userId               Int                       @map("user_id")
+  content              String                    @db.Text
+  fileUrl              String?                   @map("file_url")
+  fileName             String?                   @map("file_name")
+  fileType             String?                   @map("file_type")
+  replyToId            Int?                      @map("reply_to_id")
+  isEdited             Boolean                   @default(false) @map("is_edited")
+  isDeletedForEveryone Boolean                   @default(false) @map("is_deleted_for_everyone")
+  deletedForUserIds    String?                   @db.Text @map("deleted_for_user_ids")
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+  ticket               ticket                    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user                 user                      @relation(fields: [userId], references: [id])
+  replyTo              ticket_comment?           @relation("CommentReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies              ticket_comment[]          @relation("CommentReply")
+  reactions            ticket_comment_reaction[]
 
   @@index([ticketId], map: "ticket_comments_ticket_id_fkey")
   @@index([userId], map: "ticket_comments_user_id_fkey")
+  @@index([replyToId], map: "ticket_comments_reply_to_id_fkey")
   @@map("ticket_comments")
+}
+
+model ticket_comment_reaction {
+  id        Int            @id @default(autoincrement())
+  commentId Int            @map("comment_id")
+  userId    Int            @map("user_id")
+  emoji     String         @db.VarChar(32)
+  createdAt DateTime       @default(now()) @map("created_at")
+  comment   ticket_comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      user           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId, emoji])
+  @@index([commentId])
+  @@index([userId])
+  @@map("ticket_comment_reactions")
 }

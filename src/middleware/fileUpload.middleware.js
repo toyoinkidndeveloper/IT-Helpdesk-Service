@@ -31,7 +31,7 @@ const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit per file
+  fileSize: Infinity, // Tidak ada batas ukuran file
   },
 });
 
@@ -39,7 +39,7 @@ const imageUpload = multer({
   storage: storage,
   fileFilter: imageFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB limit for images
+  fileSize: Infinity, // Tidak ada batas ukuran file
   },
 });
 
@@ -54,7 +54,7 @@ const migrationUpload = multer({
   storage: storage,
   fileFilter: fileFilter,
   limits: {
-    fileSize: 100 * 1024 * 1024, // 100MB limit per file for migration
+  fileSize: Infinity, // Tidak ada batas ukuran file
   },
 });
 
