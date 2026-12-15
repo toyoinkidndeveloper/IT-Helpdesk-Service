@@ -13,6 +13,7 @@ model user {
   username         String                    @unique
   email            String?                   @unique
   password         String
+  avatar           String?                   @db.LongText
   roleId           Int                       @map("role_id")
   position         String?
   tokenVersion     Int                       @default(0) @map("token_version")

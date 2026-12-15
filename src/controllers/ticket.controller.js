@@ -1,5 +1,46 @@
-const { PrismaClient } = require("@prisma/client");
+const { PrismaClient, Prisma } = require("@prisma/client");
 const prisma = new PrismaClient();
+
+// Deteksi otomatis kolom foto profil yang tersedia pada model User di schema.prisma
+const userModelMeta = Prisma.dmmf?.datamodel?.models?.find(
+  (m) => m.name === "User"
+);
+const userFieldNames = new Set(
+  (userModelMeta?.fields || []).map((f) => f.name)
+);
+
+const userAvatarSelect = {};
+for (const field of ["avatar", "photoUrl", "profilePhoto", "image", "picture"]) {
+  if (userFieldNames.has(field)) {
+    userAvatarSelect[field] = true;
+  }
+}
+
+const baseUserSelect = {
+  id: true,
+  fullName: true,
+  username: true,
+  email: true,
+  ...userAvatarSelect,
+};
+
+function attachUserProfileFields(userObj) {
+  if (!userObj) return userObj;
+  const resolvedAvatar =
+    userObj.avatar ||
+    userObj.photoUrl ||
+    userObj.profilePhoto ||
+    userObj.image ||
+    userObj.picture ||
+    null;
+
+  return {
+    ...userObj,
+    name: userObj.fullName || userObj.username,
+    avatar: resolvedAvatar,
+    photoUrl: resolvedAvatar,
+  };
+}
 
 function normalizeStatusEnum(status) {
   if (!status) return undefined;
@@ -48,6 +89,17 @@ function parseDeletedUserIds(raw) {
   }
 }
 
+function hasTakeConfirmationComment(comments) {
+  if (!Array.isArray(comments)) return null;
+  return (
+    comments.find((c) =>
+      /\[(?:Konfirmasi|Confirmation|確認)[^\]]*\]\s*(?:Tiket diambil|Ticket taken|チケットを担当)/i.test(
+        String(c?.content || "")
+      )
+    ) || null
+  );
+}
+
 function formatCommentForClient(comment, currentUserId) {
   const groupedReactions = {};
   for (const r of comment.reactions || []) {
@@ -56,6 +108,10 @@ function formatCommentForClient(comment, currentUserId) {
     }
     groupedReactions[r.emoji].userIds.push(String(r.userId));
   }
+
+  const enrichedUser = comment.user
+    ? attachUserProfileFields(comment.user)
+    : undefined;
 
   return {
     id: comment.id,
@@ -74,13 +130,17 @@ function formatCommentForClient(comment, currentUserId) {
     is_me: Number(comment.userId) === Number(currentUserId),
     createdAt: comment.createdAt,
     created_at: comment.createdAt,
-    user: comment.user
+    user: enrichedUser
       ? {
-          id: comment.user.id,
-          fullName: comment.user.fullName,
-          username: comment.user.username,
-          role: comment.user.role?.name || comment.user.role,
-          is_me: Number(comment.user.id) === Number(currentUserId),
+          id: enrichedUser.id,
+          name: enrichedUser.name,
+          fullName: enrichedUser.fullName,
+          username: enrichedUser.username,
+          email: enrichedUser.email,
+          avatar: enrichedUser.avatar,
+          photoUrl: enrichedUser.photoUrl,
+          role: enrichedUser.role?.name || enrichedUser.role,
+          is_me: Number(enrichedUser.id) === Number(currentUserId),
         }
       : undefined,
     replyTo: comment.replyTo
@@ -158,12 +218,8 @@ exports.getAll = async (req, res) => {
     const tickets = await prisma.ticket.findMany({
       where: whereClause,
       include: {
-        requester: {
-          select: { id: true, fullName: true, username: true, email: true },
-        },
-        assignee: {
-          select: { id: true, fullName: true, username: true },
-        },
+        requester: { select: baseUserSelect },
+        assignee: { select: baseUserSelect },
         category: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
       },
@@ -172,6 +228,8 @@ exports.getAll = async (req, res) => {
 
     const formatted = tickets.map((t) => ({
       ...t,
+      requester: attachUserProfileFields(t.requester),
+      assignee: attachUserProfileFields(t.assignee),
       status: String(t.status).replace(/_/g, " "),
     }));
 
@@ -193,12 +251,8 @@ exports.getById = async (req, res) => {
     const ticket = await prisma.ticket.findUnique({
       where: whereClause,
       include: {
-        requester: {
-          select: { id: true, fullName: true, username: true, email: true },
-        },
-        assignee: {
-          select: { id: true, fullName: true, username: true },
-        },
+        requester: { select: baseUserSelect },
+        assignee: { select: baseUserSelect },
         category: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
         comments: {
@@ -206,17 +260,13 @@ exports.getById = async (req, res) => {
           include: {
             user: {
               select: {
-                id: true,
-                fullName: true,
-                username: true,
+                ...baseUserSelect,
                 role: { select: { name: true } },
               },
             },
             replyTo: {
               include: {
-                user: {
-                  select: { id: true, fullName: true, username: true },
-                },
+                user: { select: baseUserSelect },
               },
             },
             reactions: true,
@@ -235,6 +285,34 @@ exports.getById = async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
+    const takeComment = hasTakeConfirmationComment(ticket.comments);
+    let effectiveAssigneeId = ticket.assigneeId;
+    let effectiveTakenAt = ticket.takenAt;
+    let effectiveAssignee = ticket.assignee;
+    let effectiveStatus = ticket.status;
+
+    if (!effectiveAssigneeId && !effectiveTakenAt && takeComment) {
+      effectiveAssigneeId = takeComment.userId;
+      effectiveTakenAt = takeComment.createdAt;
+      if (takeComment.user) {
+        effectiveAssignee = takeComment.user;
+      }
+      if (effectiveStatus === "OPEN") {
+        effectiveStatus = "IN_PROGRESS";
+      }
+
+      prisma.ticket
+        .update({
+          where: { id: ticket.id },
+          data: {
+            assigneeId: effectiveAssigneeId,
+            takenAt: effectiveTakenAt,
+            status: effectiveStatus,
+          },
+        })
+        .catch(() => {});
+    }
+
     const visibleComments = ticket.comments
       .filter((c) => {
         const hiddenFor = parseDeletedUserIds(c.deletedForUserIds);
@@ -244,7 +322,11 @@ exports.getById = async (req, res) => {
 
     return res.json({
       ...ticket,
-      status: String(ticket.status).replace(/_/g, " "),
+      requester: attachUserProfileFields(ticket.requester),
+      assigneeId: effectiveAssigneeId,
+      takenAt: effectiveTakenAt,
+      assignee: attachUserProfileFields(effectiveAssignee),
+      status: String(effectiveStatus).replace(/_/g, " "),
       comments: visibleComments,
     });
   } catch (error) {
@@ -256,12 +338,12 @@ exports.getById = async (req, res) => {
 
 exports.create = async (req, res) => {
   try {
-    const { title, description, categoryId, departmentId, priority } = req.body;
+    const { title, description, categoryId, departmentId, priority } =
+      req.body;
     const now = new Date();
-    const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}${String(now.getDate()).padStart(2, "0")}`;
+    const datePart = `${now.getFullYear()}${String(
+      now.getMonth() + 1
+    ).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
     const randomPart = Math.floor(1000 + Math.random() * 9000);
     const ticketNumber = `TKT-${datePart}-${randomPart}`;
 
@@ -277,9 +359,7 @@ exports.create = async (req, res) => {
         departmentId: departmentId ? Number(departmentId) : null,
       },
       include: {
-        requester: {
-          select: { id: true, fullName: true, username: true, email: true },
-        },
+        requester: { select: baseUserSelect },
         category: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
       },
@@ -287,6 +367,7 @@ exports.create = async (req, res) => {
 
     return res.status(201).json({
       ...created,
+      requester: attachUserProfileFields(created.requester),
       status: String(created.status).replace(/_/g, " "),
     });
   } catch (error) {
@@ -309,7 +390,13 @@ exports.takeTicket = async (req, res) => {
     const existing = await prisma.ticket.findUnique({
       where: { id: ticketId },
       include: {
-        assignee: { select: { id: true, fullName: true, username: true } },
+        assignee: { select: baseUserSelect },
+        comments: {
+          where: { isDeletedForEveryone: false },
+          include: {
+            user: { select: baseUserSelect },
+          },
+        },
       },
     });
 
@@ -317,14 +404,24 @@ exports.takeTicket = async (req, res) => {
       return res.status(404).json({ message: "Ticket not found" });
     }
 
-    // Jika sudah pernah di-Take sebelumnya, kunci permanen dan kembalikan info PIC
-    if (existing.assigneeId || existing.takenAt) {
+    const takeComment = hasTakeConfirmationComment(existing.comments);
+
+    if (existing.assigneeId || existing.takenAt || takeComment) {
       return res.status(409).json({
         message: `Ticket already taken by ${
-          existing.assignee?.fullName || existing.assignee?.username || "Staff"
+          existing.assignee?.fullName ||
+          existing.assignee?.username ||
+          takeComment?.user?.fullName ||
+          takeComment?.user?.username ||
+          "Staff"
         }`,
         data: {
           ...existing,
+          assignee: attachUserProfileFields(
+            existing.assignee || takeComment?.user
+          ),
+          assigneeId: existing.assigneeId || takeComment?.userId || null,
+          takenAt: existing.takenAt || takeComment?.createdAt || null,
           status: String(existing.status).replace(/_/g, " "),
         },
       });
@@ -334,6 +431,7 @@ exports.takeTicket = async (req, res) => {
       where: { id: Number(req.user.id) },
       include: { role: true },
     });
+
     const actorName = actor?.fullName || actor?.username || "Admin";
     const actorRole = actor?.role?.name || "Admin";
 
@@ -345,12 +443,8 @@ exports.takeTicket = async (req, res) => {
         status: existing.status === "OPEN" ? "IN_PROGRESS" : existing.status,
       },
       include: {
-        requester: {
-          select: { id: true, fullName: true, username: true, email: true },
-        },
-        assignee: {
-          select: { id: true, fullName: true, username: true },
-        },
+        requester: { select: baseUserSelect },
+        assignee: { select: baseUserSelect },
         category: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
       },
@@ -373,6 +467,8 @@ exports.takeTicket = async (req, res) => {
 
     return res.json({
       ...updated,
+      requester: attachUserProfileFields(updated.requester),
+      assignee: attachUserProfileFields(updated.assignee),
       status: String(updated.status).replace(/_/g, " "),
     });
   } catch (error) {
@@ -396,7 +492,6 @@ exports.update = async (req, res) => {
     const staff = isStaffUser(req.user);
     const normalizedStatus = normalizeStatusEnum(req.body.status);
 
-    // User biasa hanya diizinkan membatalkan (CANCELLED) tiket miliknya sendiri
     if (!staff) {
       if (
         existing.requesterId !== Number(req.user.id) ||
@@ -415,7 +510,6 @@ exports.update = async (req, res) => {
       if (p) updateData.priority = p;
     }
 
-    // Jika status berubah menjadi RESOLVED / CLOSED, pastikan assigneeId terkunci permanen
     if (
       staff &&
       (normalizedStatus === "RESOLVED" || normalizedStatus === "CLOSED") &&
@@ -440,12 +534,8 @@ exports.update = async (req, res) => {
       where: { id: ticketId },
       data: updateData,
       include: {
-        requester: {
-          select: { id: true, fullName: true, username: true, email: true },
-        },
-        assignee: {
-          select: { id: true, fullName: true, username: true },
-        },
+        requester: { select: baseUserSelect },
+        assignee: { select: baseUserSelect },
         category: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
       },
@@ -458,6 +548,7 @@ exports.update = async (req, res) => {
       });
       const actorName = actor?.fullName || actor?.username || "User";
       const actorRole = actor?.role?.name || "User";
+
       await notifyTicketStakeholders(
         updated,
         req.user.id,
@@ -474,6 +565,8 @@ exports.update = async (req, res) => {
 
     return res.json({
       ...updated,
+      requester: attachUserProfileFields(updated.requester),
+      assignee: attachUserProfileFields(updated.assignee),
       status: String(updated.status).replace(/_/g, " "),
     });
   } catch (error) {
@@ -483,7 +576,7 @@ exports.update = async (req, res) => {
   }
 };
 
-exports.delete = async (_req, res) => {
+exports.delete = async (req, res) => {
   return res.status(403).json({
     message: "Deleting tickets is disabled to preserve audit history.",
   });
@@ -492,13 +585,26 @@ exports.delete = async (_req, res) => {
 exports.addComment = async (req, res) => {
   try {
     const ticketId = Number(req.params.id);
-    const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
+    const ticket = await prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        comments: {
+          where: { isDeletedForEveryone: false },
+          select: { id: true, userId: true, content: true, createdAt: true },
+        },
+      },
+    });
+
     if (!ticket) {
       return res.status(404).json({ message: "Ticket not found" });
     }
 
-    // Staf wajib menekan tombol Take terlebih dahulu sebelum mengirim pesan
-    if (isStaffUser(req.user) && !ticket.assigneeId && !ticket.takenAt) {
+    const takeComment = hasTakeConfirmationComment(ticket.comments);
+    const alreadyTaken = Boolean(
+      ticket.assigneeId || ticket.takenAt || takeComment
+    );
+
+    if (isStaffUser(req.user) && !alreadyTaken) {
       return res.status(403).json({
         message: "You must take this ticket before sending messages.",
       });
@@ -533,15 +639,13 @@ exports.addComment = async (req, res) => {
       include: {
         user: {
           select: {
-            id: true,
-            fullName: true,
-            username: true,
+            ...baseUserSelect,
             role: { select: { name: true } },
           },
         },
         replyTo: {
           include: {
-            user: { select: { id: true, fullName: true, username: true } },
+            user: { select: baseUserSelect },
           },
         },
         reactions: true,
@@ -568,7 +672,6 @@ exports.editComment = async (req, res) => {
     if (!existing) {
       return res.status(404).json({ message: "Comment not found" });
     }
-
     if (Number(existing.userId) !== Number(req.user.id)) {
       return res
         .status(403)
@@ -592,15 +695,13 @@ exports.editComment = async (req, res) => {
       include: {
         user: {
           select: {
-            id: true,
-            fullName: true,
-            username: true,
+            ...baseUserSelect,
             role: { select: { name: true } },
           },
         },
         replyTo: {
           include: {
-            user: { select: { id: true, fullName: true, username: true } },
+            user: { select: baseUserSelect },
           },
         },
         reactions: true,
@@ -619,7 +720,9 @@ exports.editComment = async (req, res) => {
 exports.deleteComment = async (req, res) => {
   try {
     const commentId = Number(req.params.commentId);
-    const mode = String(req.query.mode || req.body?.mode || "everyone");
+    const mode = String(
+      req.query.mode || req.body?.mode || "everyone"
+    );
     const currentUserId = Number(req.user.id);
 
     const existing = await prisma.ticket_comment.findUnique({
@@ -642,7 +745,6 @@ exports.deleteComment = async (req, res) => {
       return res.json({ message: "Deleted for me", mode: "me" });
     }
 
-    // Mode "everyone": hanya pengirim pesan (atau Superadmin) yang dapat menghapus untuk semua
     if (Number(existing.userId) !== currentUserId && !isStaffUser(req.user)) {
       return res
         .status(403)
@@ -673,23 +775,29 @@ exports.toggleReaction = async (req, res) => {
       return res.status(400).json({ message: "Emoji is required" });
     }
 
-    const existing = await prisma.ticket_comment_reaction.findUnique({
+    const existing = await prisma.ticket_comment_reaction.findFirst({
       where: {
-        commentId_userId_emoji: {
-          commentId,
-          userId,
-          emoji,
-        },
+        commentId,
+        userId,
+        emoji,
       },
     });
 
     if (existing) {
-      await prisma.ticket_comment_reaction.delete({
-        where: { id: existing.id },
+      await prisma.ticket_comment_reaction.deleteMany({
+        where: {
+          commentId,
+          userId,
+          emoji,
+        },
       });
     } else {
       await prisma.ticket_comment_reaction.create({
-        data: { commentId, userId, emoji },
+        data: {
+          commentId,
+          userId,
+          emoji,
+        },
       });
     }
 
@@ -698,15 +806,13 @@ exports.toggleReaction = async (req, res) => {
       include: {
         user: {
           select: {
-            id: true,
-            fullName: true,
-            username: true,
+            ...baseUserSelect,
             role: { select: { name: true } },
           },
         },
         replyTo: {
           include: {
-            user: { select: { id: true, fullName: true, username: true } },
+            user: { select: baseUserSelect },
           },
         },
         reactions: true,
@@ -715,6 +821,7 @@ exports.toggleReaction = async (req, res) => {
 
     return res.json(formatCommentForClient(updatedComment, userId));
   } catch (error) {
+    console.error("Toggle reaction error:", error);
     return res
       .status(500)
       .json({ message: "Error toggling reaction", error: error.message });
