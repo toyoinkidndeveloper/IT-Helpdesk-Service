@@ -3,7 +3,7 @@ const { verifyRefreshToken, generateTokens } = require("../../utils/jwt");
 
 const refreshTokenHandler = async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    const { refreshToken } = req.body || {};
 
     if (!refreshToken) {
       return res.status(400).json({
@@ -38,12 +38,12 @@ const refreshTokenHandler = async (req, res) => {
       });
     }
 
-    // Cari user berdasarkan ID dari token
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
+      include: { role: true },
     });
 
-    if (!user || user.tokenVersion !== decoded.tokenVersion) {
+    if (!user || user.isDeleted || user.tokenVersion !== decoded.tokenVersion) {
       return res.status(401).json({
         status: "error",
         message: "Refresh token tidak valid",
@@ -51,10 +51,9 @@ const refreshTokenHandler = async (req, res) => {
       });
     }
 
-    // Generate access token baru
     const { accessToken } = generateTokens(user);
 
-    res.json({
+    return res.json({
       status: "success",
       message: "Token berhasil diperbarui",
       data: {
@@ -63,7 +62,7 @@ const refreshTokenHandler = async (req, res) => {
     });
   } catch (error) {
     console.error("Refresh token error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       status: "error",
       message: "Terjadi kesalahan saat memperbarui token",
       data: null,

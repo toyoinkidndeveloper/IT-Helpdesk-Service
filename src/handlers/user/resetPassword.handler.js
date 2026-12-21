@@ -4,10 +4,10 @@ const { logUpdate } = require("../../utils/logger");
 
 const resetPasswordHandler = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { newPassword } = req.body;
+    const parsedId = parseInt(req.params.id, 10);
+    const { newPassword } = req.body || {};
 
-    if (!id || isNaN(parseInt(id))) {
+    if (Number.isNaN(parsedId) || parsedId <= 0) {
       return res.status(400).json({
         status: "error",
         message: "ID user tidak valid",
@@ -23,7 +23,7 @@ const resetPasswordHandler = async (req, res) => {
       });
     }
 
-    if (newPassword.length < 6) {
+    if (String(newPassword).length < 6) {
       return res.status(400).json({
         status: "error",
         message: "Password baru minimal 6 karakter",
@@ -32,7 +32,7 @@ const resetPasswordHandler = async (req, res) => {
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: parsedId },
       select: {
         id: true,
         username: true,
@@ -50,33 +50,45 @@ const resetPasswordHandler = async (req, res) => {
       });
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
 
-    await prisma.user.update({
-      where: { id: parseInt(id) },
-      data: {
-        password: hashedPassword,
-        tokenVersion: { increment: 1 },
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: parsedId },
+        data: {
+          password: hashedPassword,
+          tokenVersion: { increment: 1 },
+        },
+      });
+
+      await tx.user_token.deleteMany({
+        where: { userId: parsedId },
+      });
     });
 
-    await logUpdate(
-      "users",
-      req.user.id,
-      parseInt(id),
-      { password: "***" },
-      { password: "***" },
-      `Password user direset: ${user.fullName}`
-    );
+    try {
+      if (req.user?.id) {
+        await logUpdate(
+          "users",
+          req.user.id,
+          parsedId,
+          { password: "****" },
+          { password: "*****" },
+          `Password user direset: ${user.fullName}`
+        );
+      }
+    } catch (logError) {
+      console.error("Reset password audit log error:", logError);
+    }
 
-    res.json({
+    return res.json({
       status: "success",
       message: "Password user berhasil direset. User harus login ulang.",
       data: null,
     });
   } catch (error) {
     console.error("Reset password error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       status: "error",
       message: "Gagal mereset password user",
       data: null,

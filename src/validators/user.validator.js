@@ -1,37 +1,55 @@
-const createUserValidator = (req, res, next) => {
-  const { username, fullName, email, password, roleId } = req.body;
-  const errors = [];
+const USERNAME_REGEX = /^[a-zA-Z0-9 .,\-_]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  if (!username) {
+const validateUsername = (rawUsername, errors) => {
+  const cleanUsername = typeof rawUsername === "string" ? rawUsername.trim() : "";
+
+  if (!cleanUsername) {
     errors.push("Username harus diisi");
-  } else if (username.length < 3) {
+  } else if (cleanUsername.length < 3) {
     errors.push("Username minimal 3 karakter");
-  } else if (!/^[a-zA-Z0-9_]+$/.test(username)) {
-    errors.push("Username hanya boleh mengandung huruf, angka, dan underscore");
+  } else if (cleanUsername.length > 100) {
+    errors.push("Username maksimal 100 karakter");
+  } else if (!USERNAME_REGEX.test(cleanUsername)) {
+    errors.push(
+      "Username hanya boleh mengandung huruf, angka, spasi, titik (.), koma (,), tanda hubung (-), dan underscore (_)"
+    );
   }
 
-  if (!fullName) {
+  return cleanUsername;
+};
+
+const createUserValidator = (req, res, next) => {
+  const { username, fullName, email, password, roleId } = req.body || {};
+  const errors = [];
+
+  const cleanUsername = validateUsername(username, errors);
+  const cleanFullName = typeof fullName === "string" ? fullName.trim() : "";
+  const cleanEmail = typeof email === "string" ? email.trim() : "";
+
+  if (!cleanFullName) {
     errors.push("Nama lengkap harus diisi");
-  } else if (fullName.length < 2) {
+  } else if (cleanFullName.length < 2) {
     errors.push("Nama lengkap minimal 2 karakter");
   }
 
-  if (!email) {
+  if (!cleanEmail) {
     errors.push("Email harus diisi");
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  } else if (!EMAIL_REGEX.test(cleanEmail)) {
     errors.push("Format email tidak valid");
   }
 
   if (!password) {
     errors.push("Password harus diisi");
-  } else if (password.length < 6) {
+  } else if (String(password).length < 6) {
     errors.push("Password minimal 6 karakter");
   }
 
-  if (!roleId) {
+  const parsedRoleId = parseInt(roleId, 10);
+  if (roleId === undefined || roleId === null || roleId === "") {
     errors.push("Role harus diisi");
-  } else if (isNaN(parseInt(roleId))) {
-    errors.push("Role ID harus berupa angka");
+  } else if (Number.isNaN(parsedRoleId) || parsedRoleId <= 0) {
+    errors.push("Role ID harus berupa angka yang valid");
   }
 
   if (errors.length > 0) {
@@ -42,46 +60,93 @@ const createUserValidator = (req, res, next) => {
     });
   }
 
+  req.body.username = cleanUsername;
+  req.body.fullName = cleanFullName;
+  req.body.email = cleanEmail;
+  req.body.roleId = parsedRoleId;
   next();
 };
 
 const updateUserValidator = (req, res, next) => {
   const { id } = req.params;
-  const { username, fullName, email, password, roleId } = req.body;
+  const body = req.body || {};
   const errors = [];
 
-  if (!id || isNaN(parseInt(id))) {
+  const parsedId = parseInt(id, 10);
+  if (!id || Number.isNaN(parsedId) || parsedId <= 0) {
     errors.push("ID user tidak valid");
   }
 
-  if (!username) {
-    errors.push("Username harus diisi");
-  } else if (username.length < 3) {
-    errors.push("Username minimal 3 karakter");
-  } else if (!/^[a-zA-Z0-9_]+$/.test(username)) {
-    errors.push("Username hanya boleh mengandung huruf, angka, dan underscore");
+  const isSelf = Boolean(req.user && Number(req.user.id) === parsedId);
+  const keys = Object.keys(body);
+  const isAvatarOnlyUpdate =
+    keys.length > 0 && keys.every((k) => k === "avatar" || k === "photoUrl");
+
+  // Izinkan pembaruan foto profil saja tanpa mengirim ulang seluruh field
+  if (isAvatarOnlyUpdate) {
+    if (
+      body.avatar !== undefined &&
+      body.avatar !== null &&
+      typeof body.avatar !== "string"
+    ) {
+      errors.push("Format avatar tidak valid");
+    }
+    if (
+      body.photoUrl !== undefined &&
+      body.photoUrl !== null &&
+      typeof body.photoUrl !== "string"
+    ) {
+      errors.push("Format photoUrl tidak valid");
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        status: "error",
+        message: "Validasi gagal",
+        data: { errors },
+      });
+    }
+
+    return next();
   }
 
-  if (!fullName) {
+  const { username, fullName, name, email, password, roleId } = body;
+  const rawFullName = fullName !== undefined ? fullName : name;
+
+  const cleanUsername = validateUsername(username, errors);
+  const cleanFullName =
+    typeof rawFullName === "string" ? rawFullName.trim() : "";
+  const cleanEmail = typeof email === "string" ? email.trim() : "";
+
+  if (!cleanFullName) {
     errors.push("Nama lengkap harus diisi");
-  } else if (fullName.length < 2) {
+  } else if (cleanFullName.length < 2) {
     errors.push("Nama lengkap minimal 2 karakter");
   }
 
-  if (!email) {
+  if (!cleanEmail) {
     errors.push("Email harus diisi");
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  } else if (!EMAIL_REGEX.test(cleanEmail)) {
     errors.push("Format email tidak valid");
   }
 
-  if (!roleId) {
-    errors.push("Role harus diisi");
-  } else if (isNaN(parseInt(roleId))) {
-    errors.push("Role ID harus berupa angka");
+  const hasRoleId = roleId !== undefined && roleId !== null && roleId !== "";
+  const parsedRoleId = parseInt(roleId, 10);
+
+  if (!isSelf) {
+    if (!hasRoleId) {
+      errors.push("Role harus diisi");
+    } else if (Number.isNaN(parsedRoleId) || parsedRoleId <= 0) {
+      errors.push("Role ID harus berupa angka yang valid");
+    }
+  } else if (hasRoleId && (Number.isNaN(parsedRoleId) || parsedRoleId <= 0)) {
+    errors.push("Role ID harus berupa angka yang valid");
   }
 
-  if (password && password.length < 6) {
-    errors.push("Password minimal 6 karakter");
+  if (password !== undefined && password !== null && String(password).length > 0) {
+    if (String(password).length < 6) {
+      errors.push("Password minimal 6 karakter");
+    }
   }
 
   if (errors.length > 0) {
@@ -92,21 +157,28 @@ const updateUserValidator = (req, res, next) => {
     });
   }
 
+  req.body.username = cleanUsername;
+  req.body.fullName = cleanFullName;
+  req.body.email = cleanEmail;
+  if (hasRoleId) {
+    req.body.roleId = parsedRoleId;
+  }
   next();
 };
 
 const resetPasswordValidator = (req, res, next) => {
   const { id } = req.params;
-  const { newPassword } = req.body;
+  const { newPassword } = req.body || {};
   const errors = [];
 
-  if (!id || isNaN(parseInt(id))) {
+  const parsedId = parseInt(id, 10);
+  if (!id || Number.isNaN(parsedId) || parsedId <= 0) {
     errors.push("ID user tidak valid");
   }
 
   if (!newPassword) {
     errors.push("Password baru harus diisi");
-  } else if (newPassword.length < 6) {
+  } else if (String(newPassword).length < 6) {
     errors.push("Password baru minimal 6 karakter");
   }
 
@@ -125,7 +197,8 @@ const getUserByIdValidator = (req, res, next) => {
   const { id } = req.params;
   const errors = [];
 
-  if (!id || isNaN(parseInt(id))) {
+  const parsedId = parseInt(id, 10);
+  if (!id || Number.isNaN(parsedId) || parsedId <= 0) {
     errors.push("ID user tidak valid");
   }
 
@@ -144,11 +217,12 @@ const deleteUserValidator = (req, res, next) => {
   const { id } = req.params;
   const errors = [];
 
-  if (!id || isNaN(parseInt(id))) {
+  const parsedId = parseInt(id, 10);
+  if (!id || Number.isNaN(parsedId) || parsedId <= 0) {
     errors.push("ID user tidak valid");
   }
 
-  if (req.user.id === parseInt(id)) {
+  if (req.user && Number(req.user.id) === parsedId) {
     errors.push("Tidak bisa menghapus user sendiri");
   }
 

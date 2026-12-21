@@ -4,9 +4,10 @@ const { generateTokens } = require("../../utils/jwt");
 
 const loginHandler = async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
+    const cleanUsername = typeof username === "string" ? username.trim() : "";
 
-    if (!username || !password) {
+    if (!cleanUsername || !password) {
       return res.status(400).json({
         status: "error",
         message: "Username dan password harus diisi",
@@ -16,7 +17,7 @@ const loginHandler = async (req, res) => {
 
     const user = await prisma.user.findFirst({
       where: {
-        username,
+        username: cleanUsername,
         isDeleted: false,
       },
       include: {
@@ -54,7 +55,7 @@ const loginHandler = async (req, res) => {
       });
     }
 
-    const isValidPassword = await bcrypt.compare(password, user.password);
+    const isValidPassword = await bcrypt.compare(String(password), user.password);
     if (!isValidPassword) {
       return res.status(401).json({
         status: "error",
@@ -64,8 +65,18 @@ const loginHandler = async (req, res) => {
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
+    const activeDepartments = Array.isArray(user.departments)
+      ? user.departments.filter(
+          (ud) => !ud.isDeleted && ud.department && !ud.department.isDeleted
+        )
+      : [];
+    const permissions = Array.isArray(user.role?.permissions)
+      ? user.role.permissions
+          .filter((rp) => rp?.permission && !rp.permission.isDeleted)
+          .map((rp) => rp.permission.name)
+      : [];
 
-    res.json({
+    return res.json({
       status: "success",
       message: "Login berhasil",
       data: {
@@ -73,20 +84,22 @@ const loginHandler = async (req, res) => {
         username: user.username,
         fullName: user.fullName,
         email: user.email,
-        role: {
-          id: user.role.id,
-          name: user.role.name,
-        },
-        permissions: user.role.permissions.map((rp) => rp.permission.name),
-        departments: user.departments.map((ud) => ud.department.name),
-        departmentIds: user.departments.map((ud) => ud.departmentId),
+        role: user.role
+          ? {
+              id: user.role.id,
+              name: user.role.name,
+            }
+          : null,
+        permissions,
+        departments: activeDepartments.map((ud) => ud.department.name),
+        departmentIds: activeDepartments.map((ud) => ud.departmentId),
         accessToken,
         refreshToken,
       },
     });
   } catch (error) {
     console.error("Login error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       status: "error",
       message: "Terjadi kesalahan pada server",
       data: null,

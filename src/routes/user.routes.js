@@ -11,42 +11,55 @@ const {
   deleteUserValidator,
 } = require("../validators/user.validator");
 
+const manageUsersMiddleware = checkPermission("MANAGE_USERS");
+
+const allowSelfOrManageUsers = (req, res, next) => {
+  const targetId = parseInt(req.params.id, 10);
+  const requesterId = Number(req.user?.id);
+
+  if (requesterId && !Number.isNaN(targetId) && requesterId === targetId) {
+    return next();
+  }
+
+  return manageUsersMiddleware(req, res, next);
+};
+
 router.use(verifyToken);
 
-router.get("/", checkPermission("MANAGE_USERS"), userController.getAllUsers);
+router.get("/", manageUsersMiddleware, userController.getAllUsers);
 router.get("/me", userController.getOwnProfile);
 router.get(
   "/department/:departmentId",
-  checkPermission("MANAGE_USERS"),
+  manageUsersMiddleware,
   userController.getByDepartment
 );
 router.get(
   "/:id",
-  checkPermission("MANAGE_USERS"),
+  allowSelfOrManageUsers,
   getUserByIdValidator,
   userController.getById
 );
 router.post(
   "/add",
-  checkPermission("MANAGE_USERS"),
+  manageUsersMiddleware,
   createUserValidator,
   userController.create
 );
 router.put(
   "/:id",
-  checkPermission("MANAGE_USERS"),
+  allowSelfOrManageUsers,
   updateUserValidator,
   userController.update
 );
 router.put(
   "/:id/reset-password",
-  checkPermission("MANAGE_USERS"),
+  manageUsersMiddleware,
   resetPasswordValidator,
   userController.resetPassword
 );
 router.delete(
   "/:id",
-  checkPermission("MANAGE_USERS"),
+  manageUsersMiddleware,
   deleteUserValidator,
   userController.delete
 );

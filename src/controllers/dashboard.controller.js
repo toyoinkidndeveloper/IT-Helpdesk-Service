@@ -1,36 +1,38 @@
-const { PrismaClient } = require("@prisma/client");
-const prisma = new PrismaClient();
+const prisma = require("../utils/prisma");
 
 const dashboardController = {
   getDashboardData: async (req, res) => {
     try {
       const { departmentId } = req.query;
-      
       const whereClause = {};
-      if (departmentId && departmentId !== 'all') {
-        whereClause.departmentId = parseInt(departmentId);
+
+      if (departmentId && departmentId !== "all") {
+        const parsedDeptId = parseInt(departmentId, 10);
+        if (!Number.isNaN(parsedDeptId) && parsedDeptId > 0) {
+          whereClause.departmentId = parsedDeptId;
+        }
       }
-      
+
       const [statusGroups, categories, ticketsForDays] = await Promise.all([
         prisma.ticket.groupBy({
-          by: ['status'],
+          by: ["status"],
           _count: { status: true },
-          where: whereClause
+          where: whereClause,
         }),
         prisma.ticket_category.findMany({
           select: {
             name: true,
             _count: {
-              select: { tickets: { where: whereClause } }
-            }
-          }
+              select: { tickets: { where: whereClause } },
+            },
+          },
         }),
         prisma.ticket.findMany({
           where: whereClause,
-          select: { createdAt: true }
-        })
+          select: { createdAt: true },
+        }),
       ]);
-      
+
       const statusCounts = {
         OPEN: 0,
         IN_PROGRESS: 0,
@@ -39,57 +41,67 @@ const dashboardController = {
         CLOSED: 0,
       };
 
-      statusGroups.forEach(group => {
+      statusGroups.forEach((group) => {
         if (statusCounts[group.status] !== undefined) {
           statusCounts[group.status] = group._count.status;
         }
       });
 
       const colors = ["#4f46e5", "#60a5fa", "#2dd4bf", "#c084fc", "#94a3b8"];
-      
-      // Calculate pieChart (group by category)
+
       const pieChart = categories
-        .filter(cat => cat._count.tickets > 0)
+        .filter((cat) => cat._count.tickets > 0)
         .map((cat, index) => ({
           name: cat.name,
           value: cat._count.tickets,
-          fill: colors[index % colors.length]
+          fill: colors[index % colors.length],
         }));
 
-      // Group by day of week for Bar Chart
-      const dayCounts = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
-      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      
-      ticketsForDays.forEach(t => {
+      const dayCounts = {
+        Mon: 0,
+        Tue: 0,
+        Wed: 0,
+        Thu: 0,
+        Fri: 0,
+        Sat: 0,
+        Sun: 0,
+      };
+      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+      ticketsForDays.forEach((t) => {
         const d = new Date(t.createdAt);
         const dayName = days[d.getDay()];
         if (dayCounts[dayName] !== undefined) {
           dayCounts[dayName]++;
         }
       });
-      
+
       const barChart = Object.keys(dayCounts)
-        .filter(d => d !== 'Sat' && d !== 'Sun')
+        .filter((d) => d !== "Sat" && d !== "Sun")
         .map((day, index) => ({
           name: day,
           value: dayCounts[day],
-          fill: colors[index % colors.length]
+          fill: colors[index % colors.length],
         }));
 
-      res.json({
+      return res.json({
         documentStatus: statusCounts,
         pieChart,
         barChart,
-        canViewAll: true
+        canViewAll: true,
       });
     } catch (error) {
       console.error("Dashboard error:", error);
-      res.status(500).json({ message: "Error fetching dashboard", error: error.message });
+      return res.status(500).json({
+        message: "Error fetching dashboard",
+        error: error.message,
+      });
     }
   },
+
   getQaPerformanceData: async (req, res) => {
-    res.json([]);
-  }
+    return res.json([]);
+  },
 };
 
 module.exports = dashboardController;

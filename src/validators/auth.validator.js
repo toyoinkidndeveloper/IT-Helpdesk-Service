@@ -1,20 +1,17 @@
 const loginValidator = (req, res, next) => {
-  const { username, password } = req.body;
+  const { username, password } = req.body || {};
+  const cleanUsername = typeof username === "string" ? username.trim() : "";
   const errors = [];
 
-  if (!username) {
+  if (!cleanUsername) {
     errors.push("Username harus diisi");
+  } else if (cleanUsername.length < 3) {
+    errors.push("Username minimal 3 karakter");
   }
 
   if (!password) {
     errors.push("Password harus diisi");
-  }
-
-  if (username && username.length < 3) {
-    errors.push("Username minimal 3 karakter");
-  }
-
-  if (password && password.length < 6) {
+  } else if (String(password).length < 6) {
     errors.push("Password minimal 6 karakter");
   }
 
@@ -26,25 +23,22 @@ const loginValidator = (req, res, next) => {
     });
   }
 
+  req.body.username = cleanUsername;
   next();
 };
 
 const changePasswordValidator = (req, res, next) => {
-  const { oldPassword, newPassword } = req.body;
+  const { oldPassword, newPassword } = req.body || {};
   const errors = [];
 
   if (!oldPassword) {
     errors.push("Password lama harus diisi");
   }
-
   if (!newPassword) {
     errors.push("Password baru harus diisi");
-  }
-
-  if (newPassword && newPassword.length < 6) {
+  } else if (String(newPassword).length < 6) {
     errors.push("Password baru minimal 6 karakter");
   }
-
   if (oldPassword && newPassword && oldPassword === newPassword) {
     errors.push("Password baru harus berbeda dengan password lama");
   }
@@ -61,7 +55,7 @@ const changePasswordValidator = (req, res, next) => {
 };
 
 const refreshTokenValidator = (req, res, next) => {
-  const { refreshToken } = req.body;
+  const { refreshToken } = req.body || {};
   const errors = [];
 
   if (!refreshToken) {
