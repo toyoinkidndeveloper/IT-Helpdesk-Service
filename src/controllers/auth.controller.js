@@ -1,3 +1,4 @@
+const magicLoginHandler = require("../handlers/auth/magicLogin.handler");
 const {
   loginHandler,
   logoutHandler,
@@ -12,6 +13,7 @@ const authController = {
   refreshToken: refreshTokenHandler,
   changePassword: changePasswordHandler,
   getProfile: getProfileHandler,
+  magicLogin: magicLoginHandler,
 };
 
 module.exports = authController;

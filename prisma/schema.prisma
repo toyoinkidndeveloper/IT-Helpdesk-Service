@@ -28,7 +28,8 @@ model user {
   assignedTickets  ticket[]                  @relation("TicketAssignee")
   ticketComments   ticket_comment[]
   commentReactions ticket_comment_reaction[]
-  notifications    notification[]
+ notifications     notification[]
+ emailActionTokens email_action_token[]
 
   @@index([roleId], map: "users_role_id_fkey")
   @@map("users")
@@ -198,7 +199,8 @@ model ticket {
   assignee     user?            @relation("TicketAssignee", fields: [assigneeId], references: [id])
   category     ticket_category  @relation(fields: [categoryId], references: [id])
   department   department?      @relation(fields: [departmentId], references: [id])
-  comments     ticket_comment[]
+  comments          ticket_comment[]
+  emailActionTokens email_action_token[]
 
   @@index([requesterId], map: "tickets_requester_id_fkey")
   @@index([assigneeId], map: "tickets_assignee_id_fkey")
@@ -246,4 +248,24 @@ model ticket_comment_reaction {
   @@index([commentId])
   @@index([userId])
   @@map("ticket_comment_reactions")
+}
+
+model email_action_token {
+  id           Int       @id @default(autoincrement())
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(64)
+  userId       Int       @map("user_id")
+  ticketId     Int       @map("ticket_id")
+  tokenVersion Int       @default(0) @map("token_version")
+  purpose      String    @default("TICKET_HANDLE") @db.VarChar(50)
+  expiresAt    DateTime  @map("expires_at")
+  usedAt       DateTime? @map("used_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user   user   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "email_action_tokens_user_id_fkey")
+  @@index([ticketId], map: "email_action_tokens_ticket_id_fkey")
+  @@index([expiresAt])
+  @@map("email_action_tokens")
 }

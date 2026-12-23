@@ -1,7 +1,7 @@
 const { PrismaClient, Prisma } = require("@prisma/client");
 const prisma = new PrismaClient();
+const { notifyITNewTicket } = require("../services/ticketNotification.service");
 
-// Deteksi otomatis kolom foto profil yang tersedia pada model User di schema.prisma
 const userModelMeta = Prisma.dmmf?.datamodel?.models?.find(
   (m) => m.name === "User"
 );
@@ -359,17 +359,21 @@ exports.create = async (req, res) => {
         departmentId: departmentId ? Number(departmentId) : null,
       },
       include: {
-        requester: { select: baseUserSelect },
-        category: { select: { id: true, name: true } },
-        department: { select: { id: true, name: true } },
-      },
-    });
+      requester: { select: baseUserSelect },
+      category: { select: { id: true, name: true } },
+      department: { select: { id: true, name: true } },
+    },
+  }); 
 
-    return res.status(201).json({
-      ...created,
-      requester: attachUserProfileFields(created.requester),
-      status: String(created.status).replace(/_/g, " "),
-    });
+  notifyITNewTicket(created).catch((err) => {
+    console.error("[TicketEmail] Gagal mengirim notifikasi email IT:", err);
+  });
+
+  return res.status(201).json({
+    ...created,
+    requester: attachUserProfileFields(created.requester),
+    status: String(created.status).replace(/_/g, " "),
+  });
   } catch (error) {
     return res
       .status(500)
@@ -377,7 +381,6 @@ exports.create = async (req, res) => {
   }
 };
 
-// PENGUNCIAN PERMANEN TAKE TICKET DI DATABASE
 exports.takeTicket = async (req, res) => {
   try {
     if (!isStaffUser(req.user)) {

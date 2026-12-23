@@ -10,13 +10,14 @@ const {
 
 // Public routes (no auth required)
 router.post("/login", loginValidator, authController.login);
+router.post("/magic-login", authController.magicLogin);
 router.post(
-  "/refresh-token",
+  "/refresh-toksrc/handlers/auth/en",
   refreshTokenValidator,
   authController.refreshToken
 );
 
-// Protected routes
+// Protected routes 
 router.post("/logout", verifyToken, authController.logout);
 router.post(
   "/change-password",

@@ -9,7 +9,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Runtime data
+# Runtime & PM2 process files
 pids/
 *.pid
 *.seed
@@ -17,8 +17,11 @@ pids/
 
 # dotenv environment variable files
 .env
-.env.test
-.env.*.local
+.env.*
+!.env.example
+
+# Uploaded user files
+uploads/
 
 # OS files
 .DS_Store
@@ -38,11 +41,6 @@ nyc_output/
 # Build output
 dist/
 build/
-
-# PM2 process files
-pids/
-*.pid
-*.log
 
 # Database (if local file db used)
 *.sqlite
